@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { comparisonBaseBranchName, resolveBranchComparisonBase, resolveRecordedBaseRef, type BranchComparisonBaseSource } from '@/components/views/git/baseBranch';
+import { pullRequestBaseBranchName, resolveBranchComparisonBase, resolveRecordedBaseRef, type BranchComparisonBaseSource } from '@/components/views/git/baseBranch';
 import type { GitBranch } from '@/lib/api/types';
 import { getBranchBase } from '@/lib/gitApi';
 import type { useRepositoryBinding } from '@/lib/source-control/repository-binding';
@@ -104,5 +104,5 @@ export function useBranchPullRequestBase(
   const { base, source } = useBranchComparisonBase(directory, branch, enabled, {
     branches, remoteNames, primaryRemote, readContext: binding.contexts[0] ?? null,
   });
-  return base && source && source !== 'default' ? comparisonBaseBranchName(base, primaryRemote) : fallback;
+  return pullRequestBaseBranchName(base, source, primaryRemote, branch) ?? fallback;
 }

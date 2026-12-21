@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { deriveBaseBranch, hasResolvableBaseBranch, qualifyBaseRef, resolveBranchComparisonBase, resolveRecordedBaseRef } from './baseBranch';
+import { deriveBaseBranch, hasResolvableBaseBranch, pullRequestBaseBranchName, qualifyBaseRef, resolveBranchComparisonBase, resolveRecordedBaseRef } from './baseBranch';
 
 describe('deriveBaseBranch', () => {
   test('prefers the repository default branch over conventional fallbacks', () => {
@@ -183,10 +183,49 @@ describe('resolveBranchComparisonBase', () => {
       .toEqual({ ref: 'origin/main', source: 'default' });
   });
 
-  test('never compares a branch with itself or its own remote copy', () => {
+  test('automatic detection never compares a branch with itself or its own remote copy', () => {
     expect(resolveBranchComparisonBase({ ...none, createdFrom: 'feature', defaultBranch: 'main' }, repository))
       .toEqual({ ref: 'origin/main', source: 'default' });
     expect(resolveBranchComparisonBase({ ...none, createdFrom: 'origin/feature' }, repository)).toBeNull();
+    expect(resolveBranchComparisonBase({ ...none, pullRequest: 'origin/feature', defaultBranch: 'main' }, repository))
+      .toEqual({ ref: 'origin/main', source: 'default' });
+    expect(resolveBranchComparisonBase({ ...none, defaultBranch: 'feature' }, repository)).toBeNull();
+  });
+
+  test('honors the explicitly chosen remote-tracking copy of the compared branch', () => {
+    for (const chosen of ['refs/remotes/origin/feature', 'remotes/origin/feature', 'origin/feature']) {
+      expect(resolveBranchComparisonBase({ ...none, chosen, defaultBranch: 'main' }, repository))
+        .toEqual({ ref: 'origin/feature', source: 'chosen' });
+    }
+  });
+
+  test('honors the explicitly chosen remote copy on the bound remote, including slashed branch names', () => {
+    const boundToUpstream = {
+      ...repository,
+      remoteBranches: ['upstream/feature', 'upstream/main', 'upstream/release/2.0'],
+      remoteNames: new Set(['upstream']),
+      primaryRemote: 'upstream',
+    };
+    expect(resolveBranchComparisonBase({ ...none, chosen: 'refs/remotes/upstream/feature' }, boundToUpstream))
+      .toEqual({ ref: 'upstream/feature', source: 'chosen' });
+    // Another remote still cannot supply a base.
+    expect(resolveBranchComparisonBase({ ...none, chosen: 'refs/remotes/origin/feature' }, boundToUpstream)).toBeNull();
+
+    const slashedHead = {
+      ...boundToUpstream,
+      localBranches: ['release/2.0', 'main'],
+      headBranch: 'release/2.0',
+    };
+    expect(resolveBranchComparisonBase({ ...none, chosen: 'refs/remotes/upstream/release/2.0', defaultBranch: 'main' }, slashedHead))
+      .toEqual({ ref: 'upstream/release/2.0', source: 'chosen' });
+    expect(resolveBranchComparisonBase({ ...none, createdFrom: 'upstream/release/2.0', defaultBranch: 'main' }, slashedHead))
+      .toEqual({ ref: 'upstream/main', source: 'default' });
+  });
+
+  test('still refuses the current local branch as an explicit base', () => {
+    expect(resolveBranchComparisonBase({ ...none, chosen: 'refs/heads/feature', defaultBranch: 'main' }, repository))
+      .toEqual({ ref: 'origin/main', source: 'default' });
+    expect(resolveBranchComparisonBase({ ...none, chosen: 'refs/heads/feature' }, repository)).toBeNull();
   });
 });
 
@@ -210,5 +249,29 @@ describe('resolveRecordedBaseRef', () => {
     expect(resolveRecordedBaseRef('origin/release', refs)).toBeNull();
     expect(resolveRecordedBaseRef('refs/heads/feature', refs)).toBeNull();
     expect(resolveRecordedBaseRef('feature', refs)).toBeNull();
+  });
+
+  test('a recorded remote-tracking copy of the head branch stays selectable', () => {
+    const withRemoteHead = { ...refs, remoteBranches: ['origin/feature', ...refs.remoteBranches] };
+    expect(resolveRecordedBaseRef('origin/feature', withRemoteHead)).toBe('origin/feature');
+    expect(resolveRecordedBaseRef('refs/remotes/origin/feature', withRemoteHead)).toBe('origin/feature');
+  });
+});
+
+describe('pullRequestBaseBranchName', () => {
+  test('never turns the current branch remote-tracking copy into the pull request base', () => {
+    expect(pullRequestBaseBranchName('origin/feature', 'chosen', 'origin', 'feature')).toBeNull();
+    expect(pullRequestBaseBranchName('upstream/feature', 'chosen', 'upstream', 'feature')).toBeNull();
+  });
+
+  test('keeps chosen and detected pull request bases for other branches', () => {
+    expect(pullRequestBaseBranchName('refs/heads/main', 'chosen', 'origin', 'feature')).toBe('main');
+    expect(pullRequestBaseBranchName('origin/parent', 'pull-request', 'origin', 'feature')).toBe('parent');
+    expect(pullRequestBaseBranchName('refs/heads/main', 'chosen', 'origin', 'main')).toBeNull();
+  });
+
+  test('leaves the default base to the caller fallback', () => {
+    expect(pullRequestBaseBranchName('origin/main', 'default', 'origin', 'feature')).toBeNull();
+    expect(pullRequestBaseBranchName(null, null, 'origin', 'feature')).toBeNull();
   });
 });

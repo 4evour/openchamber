@@ -245,3 +245,94 @@ test('offers going back to the detected base once one was chosen', async () => {
     }
   }
 });
+
+test('keeps the chosen remote-tracking copy of the current branch selected', async () => {
+  const dom = new Window({ url: 'http://localhost' });
+  const originals = new Map<string, PropertyDescriptor | undefined>();
+  const globals = {
+    window: dom, document: dom.document, navigator: dom.navigator, location: dom.location,
+    Element: dom.Element, HTMLElement: dom.HTMLElement, HTMLInputElement: dom.HTMLInputElement, Node: dom.Node,
+    Event: dom.Event, KeyboardEvent: dom.KeyboardEvent, MouseEvent: dom.MouseEvent,
+    MutationObserver: dom.MutationObserver, ResizeObserver: dom.ResizeObserver,
+    getComputedStyle: dom.getComputedStyle.bind(dom),
+    requestAnimationFrame: dom.requestAnimationFrame.bind(dom), cancelAnimationFrame: dom.cancelAnimationFrame.bind(dom),
+    IS_REACT_ACT_ENVIRONMENT: true,
+  };
+  for (const [name, value] of Object.entries(globals)) {
+    originals.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
+    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
+  }
+  const { createRoot } = await import('react-dom/client');
+  const { BranchComparisonSelector } = await import('./BranchComparisonSelector');
+  const { resolveBranchComparisonBase } = await import('./baseBranch');
+  const { I18nProvider } = await import('@/lib/i18n');
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  let resolved: ReturnType<typeof resolveBranchComparisonBase> = null;
+  function Harness() {
+    const [chosen, setChosen] = useState<string | null>(null);
+    const base = resolveBranchComparisonBase({
+      chosen,
+      pullRequest: null,
+      createdFrom: null,
+      defaultBranch: 'main',
+    }, {
+      localBranches: ['feature', 'main'],
+      remoteBranches: ['origin/main', 'origin/feature'],
+      remoteNames: new Set(['origin']),
+      primaryRemote: 'origin',
+      headBranch: 'feature',
+    });
+    resolved = base;
+    return <BranchComparisonSelector
+      branches={['feature', 'main', 'remotes/origin/main', 'remotes/origin/feature']}
+      defaultBranches={{ origin: 'main' }}
+      primaryRemote="origin"
+      currentBranch="feature"
+      base={base?.ref ?? null}
+      automatic={base?.source !== 'chosen'}
+      onSelect={setChosen}
+      onSelectAutomatic={() => setChosen(null)}
+    />;
+  }
+  const trigger = () => {
+    const button = container.querySelector('button');
+    if (!button) throw new Error('Missing branch trigger');
+    return button;
+  };
+  const item = (value: string) => {
+    const element = document.querySelector<HTMLElement>(`[cmdk-item][data-value="${value}"]`);
+    if (!element) throw new Error(`Missing ${value}`);
+    return element;
+  };
+  const checked = (value: string) => Boolean(item(value).querySelector('[data-icon="check"], svg'));
+  try {
+    await act(async () => root.render(<I18nProvider><Harness /></I18nProvider>));
+    expect(trigger().textContent).toContain('origin/main');
+    await act(async () => trigger().click());
+    expect(document.querySelector('[cmdk-item][data-value="refs/heads/feature"]')).toBeNull();
+    expect(item('refs/remotes/origin/feature').textContent).toContain('origin/feature');
+    expect(checked('automatic')).toBe(true);
+    expect(checked('refs/remotes/origin/feature')).toBe(false);
+
+    await act(async () => item('refs/remotes/origin/feature').click());
+    expect(resolved).toEqual({ ref: 'origin/feature', source: 'chosen' });
+    expect(trigger().textContent).toContain('origin/feature');
+
+    await act(async () => trigger().click());
+    expect(checked('refs/remotes/origin/feature')).toBe(true);
+    expect(checked('automatic')).toBe(false);
+
+    await act(async () => item('automatic').click());
+    expect(resolved).toEqual({ ref: 'origin/main', source: 'default' });
+    expect(trigger().textContent).toContain('origin/main');
+  } finally {
+    await act(async () => root.unmount());
+    await dom.happyDOM.abort();
+    for (const [name, descriptor] of originals) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else Reflect.deleteProperty(globalThis, name);
+    }
+  }
+});

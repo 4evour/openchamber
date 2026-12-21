@@ -145,6 +145,17 @@ export const resolveRecordedBaseRef = (recorded: string, options: {
 
 export type BranchComparisonBaseSource = 'chosen' | 'pull-request' | 'created-from' | 'default';
 
+export const pullRequestBaseBranchName = (
+  base: string | null,
+  source: BranchComparisonBaseSource | null,
+  primaryRemote: string | null | undefined,
+  headBranch: string | null,
+): string | null => {
+  if (!base || !source || source === 'default') return null;
+  const name = comparisonBaseBranchName(base, primaryRemote);
+  return name === headBranch ? null : name;
+};
+
 export const resolveBranchComparisonBase = (candidates: {
   chosen: string | null;
   pullRequest: string | null;
@@ -160,8 +171,11 @@ export const resolveBranchComparisonBase = (candidates: {
   for (const [source, candidate] of order) {
     const ref = qualifyBaseRef(candidate, options);
     if (!ref) continue;
-    const branch = ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : ref.slice(`${options.primaryRemote}/`.length);
-    if (branch !== options.headBranch) return { ref, source };
+    const localHead = `refs/heads/${options.headBranch}`;
+    const remoteHead = options.primaryRemote ? `${options.primaryRemote}/${options.headBranch}` : null;
+    const isAutomaticChoice = source !== 'chosen';
+    if (ref === localHead || (isAutomaticChoice && ref === remoteHead)) continue;
+    return { ref, source };
   }
   return null;
 };

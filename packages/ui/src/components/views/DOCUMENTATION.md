@@ -323,7 +323,7 @@ A Changes tab opened without a scope (the context rail, multirun) stores
 `diffScope: null`, and `DiffView` opens it on Branch whenever the Branch scope
 is offered, else on the working tree. The Branch scope is offered whenever the
 checked-out branch has a comparison base (chosen, the open pull request's, the
-one it was created from, or the default branch; never the branch itself), so a
+one it was created from, or the default branch; never the local branch itself), so a
 repository without a remote gets it from the reflog and the default branch
 does not get it at all. The default follows the branch until the person picks a scope,
 which is persisted on the tab; coercing a default Branch view back to the
@@ -336,7 +336,9 @@ view take the same base for a new pull request, for updates and for the
 target Re-integrate commits starts on (`useBranchPullRequestBase`): a base
 chosen for the branch, its open pull request's target, or the parent the
 server recorded or detected (a lower layer of a stack, the branch a restack
-landed on), and the worktree's own guess only when none of those answers. The Git view,
+landed on), and the worktree's own guess only when none of those answers. A chosen
+remote-tracking copy of the branch itself is a comparison base only; it is never
+the pull request's target. The Git view,
 Changes, mobile Changes and Walkthrough each ask for the branch's pull request
 themselves (`hooks/useBranchPullRequestRequest.ts`) while shown: the base
 prefers its target, and the Git header's pull request chip reads the same
